@@ -28,6 +28,19 @@ from robot_agent.workflows.l1_plan_schema_v1 import (
     execution_gate,
     validate_l1_plan,
 )
+from robot_agent.workflows.l1_raw_plan_schema_v1 import (
+    ProvenanceEnvelopeError,
+    RAW_AMBIGUOUS_EXAMPLE,
+    RAW_PLAN_STEP_FIELDS,
+    RAW_REQUIRED_VERIFICATION_IDS,
+    RAW_SCHEMA_SHA256,
+    RAW_TOP_LEVEL_FIELDS,
+    RawPlanSchemaIntegrityError,
+    enrich_l1_plan_with_provenance,
+    load_l1_raw_plan_schema,
+    raw_response_sha256,
+    validate_l1_raw_plan,
+)
 
 
 KNOWLEDGE_ARTIFACT_VERSION = "1.0"
@@ -56,7 +69,7 @@ _SECRET_RE = re.compile(
     r"[A-Za-z0-9_.\-]{12,}"
 )
 _ABSOLUTE_PATH_RE = re.compile(
-    r"(?:[A-Za-z]:[\\/]|\\\\[^\\]+\\|/(?:Users|home)/)"
+    r"(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]|\\\\[^\\]+\\|/(?:Users|home)/)"
 )
 _MARKDOWN_JSON_RE = re.compile(
     r"\A```(?:json)?\s*(\{.*\})\s*```\s*\Z",
@@ -208,41 +221,58 @@ def build_l1_planning_messages(
     planner_context = build_l1_planner_context(adapted)
     scene = _normalize_scene_context(scene_context)
     skills = _normalize_allowed_skills(allowed_skills)
+    raw_schema = load_l1_raw_plan_schema()
 
     system_content = (
         "You are the JCIIOT L1 plan-only planner. Return exactly one JSON object "
-        "that conforms to L1 Plan Schema version 1.0. Use only the supplied skill "
-        "names. Static SOP knowledge and runtime scene facts are separate sources. "
-        "Never guess whether a near/far candidate is the target. If current evidence "
-        "cannot uniquely resolve the object instance, return status=ambiguous, "
-        "executable=false, plan=[], and place conditional steps only in "
-        "candidate_plan. A formal non-empty plan is allowed only for status=ready. "
-        "Never output low-level actions, trajectory, or score. Do not claim that any "
-        "skill or physical task has already executed."
+        "that conforms to the supplied Raw Plan Contract version 1.0. Output all "
+        "ten required business fields and no undefined fields. Do not output "
+        "provenance; the local system adds factual provenance after validation. "
+        "Use open_questions objects with blocking=true when evidence is missing. "
+        "Never use any alternative question field name. Every candidate_plan and "
+        "plan step must contain step, skill, purpose, preconditions, success_checks, "
+        "and failure_response. Put conditions in preconditions; never add a "
+        "condition field. Never guess whether a near/far candidate is the target. "
+        "If the instance is unresolved, return status=ambiguous, executable=false, "
+        "plan=[], and put review-only conditional steps in candidate_plan. "
+        "candidate_plan is never executable. A formal non-empty plan is allowed "
+        "only for status=ready with a resolved instance and no blocking question. "
+        "Never output actions, trajectory, score, reasoning, or execution claims."
     )
     user_payload = {
-        "schema": {
+        "raw_plan_contract": {
             "version": SCHEMA_VERSION,
-            "sha256": SCHEMA_SHA256,
-            "required_success_ids": [
-                "correct_object_category",
-                "inside_designated_area",
-                "stable",
-                "not_tipped",
-                "in_bounds",
-                "gripper_detached",
+            "sha256": RAW_SCHEMA_SHA256,
+            "required_top_level_fields": list(RAW_TOP_LEVEL_FIELDS),
+            "task_fields": [
+                "object_category",
+                "source_station",
+                "source_mapping",
+                "destination_station",
+                "destination_mapping",
+                "resolved_object_instance",
             ],
+            "object_category_fields": ["canonical", "display_name"],
+            "open_question_fields": [
+                "id",
+                "question",
+                "blocking",
+                "required_evidence",
+            ],
+            "plan_step_fields": list(RAW_PLAN_STEP_FIELDS),
+            "required_success_ids": list(RAW_REQUIRED_VERIFICATION_IDS),
+            "verification_fields": ["id", "description", "authority"],
             "state_rules": {
                 "ambiguous": {
                     "executable": False,
                     "plan": [],
                     "candidate_plan_may_be_nonempty": True,
-                    "blocking_question_required": True,
+                    "open_questions_requires_blocking_true": True,
                 },
                 "ready": {
                     "executable": True,
                     "resolved_object_instance_required": True,
-                    "blocking_questions": 0,
+                    "blocking_open_question_count": 0,
                     "plan_must_be_nonempty": True,
                 },
                 "invalid": {
@@ -252,6 +282,17 @@ def build_l1_planning_messages(
                     "invalid_reasons_required": True,
                 },
             },
+            "forbidden_fields": [
+                "provenance",
+                "condition",
+                "action",
+                "actions",
+                "trajectory",
+                "score",
+                "reasoning",
+            ],
+            "json_schema": raw_schema,
+            "complete_ambiguous_example": copy.deepcopy(RAW_AMBIGUOUS_EXAMPLE),
         },
         "knowledge": planner_context,
         "allowed_skills": skills,
@@ -280,6 +321,11 @@ def build_l1_planning_messages(
         "user_message_chars": len(user_content),
         "knowledge_hash": KNOWLEDGE_SHA256,
         "schema_hash": SCHEMA_SHA256,
+        "raw_schema_hash": RAW_SCHEMA_SHA256,
+        "raw_top_level_fields": list(RAW_TOP_LEVEL_FIELDS),
+        "raw_plan_step_fields": list(RAW_PLAN_STEP_FIELDS),
+        "raw_required_verification_ids": list(RAW_REQUIRED_VERIFICATION_IDS),
+        "ambiguous_example": copy.deepcopy(RAW_AMBIGUOUS_EXAMPLE),
     }
 
 
@@ -312,7 +358,7 @@ def parse_l1_plan_response(response: object) -> dict[str, Any]:
     return parsed
 
 
-def _blocking_questions(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
+def _blocking_open_questions(plan: Mapping[str, Any]) -> list[dict[str, Any]]:
     value = plan.get("open_questions")
     if not isinstance(value, list):
         return []
@@ -382,7 +428,7 @@ def validate_l1_planner_output(
     return {
         "validation": report_dict,
         "gate": gate_dict,
-        "blocking_questions": _blocking_questions(mapping),
+        "blocking_open_questions": _blocking_open_questions(mapping),
         "errors": errors,
         "warnings": warnings,
     }
@@ -400,6 +446,9 @@ def _empty_pipeline_result(
         "schema_version": SCHEMA_VERSION,
         "knowledge_version": knowledge_version,
         "raw_plan_received": False,
+        "raw_response_sha256": None,
+        "raw_validation": {},
+        "persisted_plan": None,
         "validation": {},
         "gate": {
             "allowed": False,
@@ -410,7 +459,8 @@ def _empty_pipeline_result(
         "workflow_execution_allowed": False,
         "steps_to_execute": [],
         "candidate_plan": [],
-        "blocking_questions": [],
+        "open_questions": [],
+        "blocking_open_questions": [],
         "errors": list(errors or []),
         "warnings": list(warnings or []),
         "provenance": {
@@ -427,6 +477,7 @@ def run_l1_plan_pipeline(
     allowed_skills: Collection[str],
     execute: bool = False,
     knowledge_path: str | Path | None = None,
+    provenance_provider: Callable[[], Mapping[str, object]] | None = None,
 ) -> dict[str, Any]:
     """Run the plan-only pipeline without importing or dispatching any skill.
 
@@ -444,7 +495,12 @@ def run_l1_plan_pipeline(
             scene_context=scene_context,
             allowed_skills=allowed_skills,
         )
-    except (WorkflowKnowledgeIntegrityError, KnowledgeValidationError, ValueError) as exc:
+    except (
+        WorkflowKnowledgeIntegrityError,
+        KnowledgeValidationError,
+        RawPlanSchemaIntegrityError,
+        ValueError,
+    ) as exc:
         return _empty_pipeline_result(
             pipeline_status="planner_not_called",
             errors=[f"Pipeline input rejected: {type(exc).__name__}"],
@@ -474,14 +530,64 @@ def run_l1_plan_pipeline(
 
     result["raw_plan_received"] = response is not None
     try:
+        response_sha256 = raw_response_sha256(response)
+    except ProvenanceEnvelopeError:
+        result["pipeline_status"] = "response_parse_error"
+        result["errors"].append("Planner response SHA-256 could not be computed")
+        return result
+    result["raw_response_sha256"] = response_sha256
+    try:
         parsed = parse_l1_plan_response(response)
     except (PlannerResponseError, ValueError):
         result["pipeline_status"] = "response_parse_error"
         result["errors"].append("Planner response could not be parsed safely")
         return result
 
-    checked = validate_l1_planner_output(
+    candidate = parsed.get("candidate_plan")
+    result["candidate_plan"] = (
+        copy.deepcopy(candidate) if isinstance(candidate, list) else []
+    )
+    questions = parsed.get("open_questions")
+    result["open_questions"] = (
+        copy.deepcopy(questions) if isinstance(questions, list) else []
+    )
+    result["blocking_open_questions"] = _blocking_open_questions(parsed)
+
+    raw_report = validate_l1_raw_plan(
         parsed,
+        allowed_skills=allowed_skills,
+    )
+    result["raw_validation"] = raw_report.to_dict()
+    result["errors"] = list(raw_report.errors)
+    result["warnings"] = list(raw_report.warnings)
+    if not raw_report.schema_valid:
+        result["pipeline_status"] = "raw_schema_invalid"
+        return result
+    if not raw_report.semantic_compliant:
+        result["pipeline_status"] = "raw_semantic_noncompliant"
+        return result
+    if provenance_provider is None or not callable(provenance_provider):
+        result["pipeline_status"] = "provenance_incomplete"
+        result["errors"].append("provenance_provider is required after Raw Plan validation")
+        return result
+    try:
+        api_metadata = provenance_provider()
+        persisted_plan = enrich_l1_plan_with_provenance(
+            parsed,
+            api_metadata=api_metadata,
+            knowledge_sha256=KNOWLEDGE_SHA256,
+            schema_sha256=SCHEMA_SHA256,
+            raw_response_sha256=response_sha256,
+            raw_schema_sha256=RAW_SCHEMA_SHA256,
+        )
+    except (ProvenanceEnvelopeError, TypeError, ValueError):
+        result["pipeline_status"] = "provenance_incomplete"
+        result["errors"].append("Factual provenance is incomplete or invalid")
+        return result
+
+    result["persisted_plan"] = copy.deepcopy(persisted_plan)
+    checked = validate_l1_planner_output(
+        persisted_plan,
         allowed_skills=allowed_skills,
         scene_context=scene_context,
     )
@@ -493,17 +599,13 @@ def run_l1_plan_pipeline(
     result["steps_to_execute"] = (
         copy.deepcopy(gate.get("steps", [])) if gate.get("allowed") else []
     )
-    candidate = parsed.get("candidate_plan")
-    result["candidate_plan"] = (
-        copy.deepcopy(candidate) if isinstance(candidate, list) else []
-    )
-    result["blocking_questions"] = checked["blocking_questions"]
+    result["blocking_open_questions"] = checked["blocking_open_questions"]
     result["errors"] = checked["errors"]
     result["warnings"] = checked["warnings"]
 
-    status = parsed.get("status")
+    status = persisted_plan.get("status")
     if not validation.get("schema_valid", False):
-        result["pipeline_status"] = "schema_invalid"
+        result["pipeline_status"] = "persisted_schema_invalid"
     elif status == "invalid":
         result["pipeline_status"] = "blocked_invalid"
     elif not validation.get("semantic_compliant", False):
@@ -526,11 +628,21 @@ __all__ = [
     "KNOWLEDGE_FILENAME",
     "KNOWLEDGE_SHA256",
     "PlannerResponseError",
+    "ProvenanceEnvelopeError",
+    "RAW_AMBIGUOUS_EXAMPLE",
+    "RAW_PLAN_STEP_FIELDS",
+    "RAW_REQUIRED_VERIFICATION_IDS",
+    "RAW_SCHEMA_SHA256",
+    "RAW_TOP_LEVEL_FIELDS",
     "SOURCE_YAML_SHA256",
     "WorkflowKnowledgeIntegrityError",
     "build_l1_planning_messages",
     "load_l1_workflow_knowledge",
     "parse_l1_plan_response",
     "run_l1_plan_pipeline",
+    "enrich_l1_plan_with_provenance",
+    "load_l1_raw_plan_schema",
+    "raw_response_sha256",
+    "validate_l1_raw_plan",
     "validate_l1_planner_output",
 ]

@@ -1,0 +1,482 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:jciiot:l1-raw-plan-schema:1.0",
+  "title": "JCIIOT L1 Raw Plan Contract v1",
+  "description": "Business-only contract for an L1 planner response before deterministic provenance enrichment.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "status",
+    "executable",
+    "task",
+    "assumptions",
+    "open_questions",
+    "candidate_plan",
+    "plan",
+    "final_verification_requirements",
+    "invalid_reasons"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "status": {
+      "enum": [
+        "ready",
+        "ambiguous",
+        "invalid"
+      ]
+    },
+    "executable": {
+      "type": "boolean"
+    },
+    "task": {
+      "$ref": "#/$defs/task"
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "open_questions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/openQuestion"
+      }
+    },
+    "candidate_plan": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/planStep"
+      }
+    },
+    "plan": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/planStep"
+      }
+    },
+    "final_verification_requirements": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/$defs/finalVerificationRequirement"
+      },
+      "allOf": [
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "const": "correct_object_category"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "const": "inside_designated_area"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "const": "stable"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "const": "not_tipped"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "const": "in_bounds"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "contains": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "const": "gripper_detached"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        }
+      ]
+    },
+    "invalid_reasons": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "ready"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "executable": {
+            "const": true
+          },
+          "task": {
+            "properties": {
+              "resolved_object_instance": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "open_questions": {
+            "not": {
+              "contains": {
+                "type": "object",
+                "properties": {
+                  "blocking": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "blocking"
+                ]
+              }
+            }
+          },
+          "plan": {
+            "minItems": 1
+          },
+          "invalid_reasons": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "ambiguous"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "executable": {
+            "const": false
+          },
+          "open_questions": {
+            "minItems": 1,
+            "contains": {
+              "type": "object",
+              "properties": {
+                "blocking": {
+                  "const": true
+                }
+              },
+              "required": [
+                "blocking"
+              ]
+            }
+          },
+          "plan": {
+            "maxItems": 0
+          },
+          "invalid_reasons": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "invalid"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "properties": {
+          "executable": {
+            "const": false
+          },
+          "candidate_plan": {
+            "maxItems": 0
+          },
+          "plan": {
+            "maxItems": 0
+          },
+          "invalid_reasons": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object_category",
+        "source_station",
+        "source_mapping",
+        "destination_station",
+        "destination_mapping",
+        "resolved_object_instance"
+      ],
+      "properties": {
+        "object_category": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "canonical",
+            "display_name"
+          ],
+          "properties": {
+            "canonical": {
+              "const": "blue_hollow_plastic_box"
+            },
+            "display_name": {
+              "const": "蓝色中空塑料箱"
+            }
+          }
+        },
+        "source_station": {
+          "const": "Pick Station 2"
+        },
+        "source_mapping": {
+          "const": "input_5"
+        },
+        "destination_station": {
+          "const": "Place Station 3"
+        },
+        "destination_mapping": {
+          "const": "output_4"
+        },
+        "resolved_object_instance": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        }
+      }
+    },
+    "openQuestion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "question",
+        "blocking",
+        "required_evidence"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "question": {
+          "type": "string",
+          "minLength": 1
+        },
+        "blocking": {
+          "type": "boolean"
+        },
+        "required_evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "planStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step",
+        "skill",
+        "purpose",
+        "preconditions",
+        "success_checks",
+        "failure_response"
+      ],
+      "properties": {
+        "step": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "skill": {
+          "enum": [
+            "analyze_supply",
+            "knowledge_mgr",
+            "memory_mgr",
+            "move",
+            "pick_up",
+            "place_down",
+            "read_document",
+            "record_trajectory"
+          ]
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 1
+        },
+        "preconditions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "success_checks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "failure_response": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "finalVerificationRequirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "description",
+        "authority"
+      ],
+      "properties": {
+        "id": {
+          "enum": [
+            "correct_object_category",
+            "inside_designated_area",
+            "stable",
+            "not_tipped",
+            "in_bounds",
+            "gripper_detached",
+            "safe_retreat",
+            "completion_recorded"
+          ]
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "authority": {
+          "enum": [
+            "official_sop_success",
+            "platform_execution",
+            "recommended_safety"
+          ]
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "id": {
+              "enum": [
+                "correct_object_category",
+                "inside_designated_area",
+                "stable",
+                "not_tipped",
+                "in_bounds",
+                "gripper_detached"
+              ]
+            },
+            "authority": {
+              "const": "official_sop_success"
+            }
+          }
+        },
+        {
+          "properties": {
+            "id": {
+              "const": "safe_retreat"
+            },
+            "authority": {
+              "const": "recommended_safety"
+            }
+          }
+        },
+        {
+          "properties": {
+            "id": {
+              "const": "completion_recorded"
+            },
+            "authority": {
+              "const": "platform_execution"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
