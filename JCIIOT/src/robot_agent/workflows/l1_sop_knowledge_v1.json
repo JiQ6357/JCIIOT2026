@@ -1,0 +1,210 @@
+{
+  "adapted_knowledge": {
+    "authority": {
+      "highest_priority_source": "ERRATUM.md when it contains a case-specific correction; otherwise the corresponding official Word SOP. No L1 correction is present.",
+      "precedence": [
+        "official case-specific ERRATUM",
+        "official Case 1 Word SOP",
+        "contestant manual and protected runtime task/scoring configuration",
+        "scene map and current implementation facts",
+        "manually rewritten repository SOP references",
+        "examples, defaults, and code comments"
+      ]
+    },
+    "forbidden_assumptions": [
+      "near/far are runtime candidates, not official target names",
+      "do not resolve the target instance from a runtime default",
+      "do not treat the platform distance threshold as complete success"
+    ],
+    "knowledge_hash_sha256": "195f3d9d8100687428a6115631fedc28b1f91cf545e013a4b7402a6a87f83610",
+    "knowledge_version": "0.2-reviewed-draft",
+    "object": {
+      "canonical_category": "blue_hollow_plastic_box",
+      "display_name": "\u84dd\u8272\u4e2d\u7a7a\u5851\u6599\u7bb1",
+      "near_far_are_official_target_names": false,
+      "resolved_object_instance": null,
+      "runtime_candidates": [
+        "line_5_container_h01_near",
+        "line_5_container_h01_far"
+      ]
+    },
+    "official_success": [
+      {
+        "authority": "official_sop_success",
+        "description": "\u786e\u8ba4\u642c\u8fd0\u7269\u4f53\u4e3a\u84dd\u8272\u4e2d\u7a7a\u5851\u6599\u7bb1",
+        "id": "correct_object_category"
+      },
+      {
+        "authority": "official_sop_success",
+        "description": "\u786e\u8ba4\u5939\u722a\u4e0e\u7269\u4f53\u5b8c\u5168\u5206\u79bb",
+        "id": "gripper_detached"
+      },
+      {
+        "authority": "official_sop_success",
+        "description": "\u786e\u8ba4\u7269\u4f53\u672a\u8d8a\u754c",
+        "id": "in_bounds"
+      },
+      {
+        "authority": "official_sop_success",
+        "description": "\u786e\u8ba4\u7269\u4f53\u4f4d\u4e8e Place Station 3 / output_4 \u6307\u5b9a\u533a\u57df\u5185",
+        "id": "inside_designated_area"
+      },
+      {
+        "authority": "official_sop_success",
+        "description": "\u786e\u8ba4\u7269\u4f53\u672a\u503e\u5012",
+        "id": "not_tipped"
+      },
+      {
+        "authority": "official_sop_success",
+        "description": "\u786e\u8ba4\u7269\u4f53\u7a33\u5b9a\u653e\u7f6e",
+        "id": "stable"
+      }
+    ],
+    "open_questions": [
+      {
+        "blocking": true,
+        "id": "target_instance_resolution",
+        "question": "Which near/far runtime instance is uniquely supported by the current input_5 scene evidence?",
+        "required_evidence": [
+          "current input_5 visual observation",
+          "object category match",
+          "scene instance mapping"
+        ]
+      },
+      {
+        "blocking": true,
+        "id": "placement_boundary_definition",
+        "question": "What is the authoritative geometric boundary of the designated area?",
+        "required_evidence": [
+          "authoritative Place Station 3 boundary",
+          "output_4 runtime geometry"
+        ]
+      },
+      {
+        "blocking": true,
+        "id": "standby_mapping_authority",
+        "question": "What runtime ID represents the designated standby area, and is standby a platform scoring prerequisite?",
+        "required_evidence": [
+          "standby runtime ID",
+          "platform scoring rule"
+        ]
+      },
+      {
+        "blocking": true,
+        "id": "retry_policy_authority",
+        "question": "What bounded retry policy is permitted for a dropped object?",
+        "required_evidence": [
+          "official retry rule",
+          "drop recovery rule"
+        ]
+      },
+      {
+        "blocking": true,
+        "id": "policy_process_isolation_permission",
+        "question": "May policy inference be isolated in a spawned process in an official submission?",
+        "required_evidence": [
+          "official submission rule",
+          "official technical guidance"
+        ]
+      },
+      {
+        "blocking": true,
+        "id": "knowledge_artifact_location_permission",
+        "question": "Which repository location, if any, may receive generated SOP knowledge under the current protection rules?",
+        "required_evidence": [
+          "official allowed path",
+          "repository protection rule"
+        ]
+      }
+    ],
+    "platform_scoring": {
+      "authority": "contestant manual and app.py _score_steps()",
+      "target_xy_distance_threshold_m": 0.8,
+      "threshold_is_complete_success": false
+    },
+    "provenance": {
+      "authority": "ERRATUM.md when it contains a case-specific correction; otherwise the corresponding official Word SOP. No L1 correction is present.",
+      "sources": [
+        {
+          "authority": "highest when case-specific",
+          "file": "JCIIOT2026/ERRATUM.md",
+          "section": "Affected Cases and Corrections; no Case 1 entry"
+        },
+        {
+          "authority": "effective highest source for L1",
+          "file": "JCIIOT2026/JCIIOT/sop+prompt/JCIIOT 2026 case 1 SOP.docx",
+          "section": "Task Prompt; Task Overview; Steps 1-6; Important Notes"
+        },
+        {
+          "authority": "official contestant manual and implementation rules",
+          "file": "JCIIOT2026/JCIIOT/README.md",
+          "section": "Competition Tasks; Scoring Mechanism; SOP Knowledge-Base Rules"
+        },
+        {
+          "authority": "protected runtime configuration",
+          "file": "JCIIOT2026/JCIIOT/knowledge/task_config.json",
+          "section": "tasks[L1]; grasp_poses[input_5]; default_object_map"
+        },
+        {
+          "authority": "runtime scene facts",
+          "file": "JCIIOT2026/JCIIOT/robosuite/robosuite/environments/factory_sorting/maps/factory_sorting_1_3fo3erfhisem_scene_regenerated.json",
+          "section": "robot; objects[input_5]; objects[output_4]"
+        },
+        {
+          "authority": "current implementation facts",
+          "file": "JCIIOT2026/JCIIOT/app.py",
+          "section": "_task_object_names(); _score_steps()"
+        },
+        {
+          "authority": "manual reference only",
+          "file": "JCIIOT2026/JCIIOT/knowledge/sop1.md",
+          "section": "Station Mapping; Grasp Pose"
+        },
+        {
+          "authority": "manual reference only",
+          "file": "JCIIOT2026/JCIIOT/knowledge/sop_main.md",
+          "section": "Standard Transport Workflow; L1 row"
+        }
+      ]
+    },
+    "required_constraints": [
+      {
+        "source": "Case 1 Word, Preparation Phase and Step 2",
+        "statement": "Identify and locate the target material before grasping."
+      },
+      {
+        "source": "Case 1 Word, Step 2",
+        "statement": "Plan a smooth grasp path that avoids other materials and equipment."
+      },
+      {
+        "source": "Case 1 Word, Step 2",
+        "statement": "Confirm the material is securely held before transport."
+      },
+      {
+        "source": "Case 1 Word, Step 3",
+        "statement": "Use a short and safe route and adapt to obstacles."
+      },
+      {
+        "source": "Case 1 Word, Step 4",
+        "statement": "Reconfirm that the target area is clear before placement."
+      },
+      {
+        "source": "Case 1 Word, Step 4",
+        "statement": "Place the material inside the designated area and release it fully."
+      }
+    ],
+    "route": {
+      "destination_mapping": "output_4",
+      "destination_station": "Place Station 3",
+      "source_mapping": "input_5",
+      "source_station": "Pick Station 2"
+    },
+    "task": {
+      "id": "SOP-ELC-001-2026-GEN",
+      "level": "L1",
+      "objective": "Transport one blue, hollow plastic box from Pick Station 2 to Place Station 3 while following the official SOP."
+    }
+  },
+  "artifact_version": "1.0",
+  "source_yaml_sha256": "838236fed2ec4923adcdc9cb75fdd490aad9f16da41af719d890aba336971a92"
+}

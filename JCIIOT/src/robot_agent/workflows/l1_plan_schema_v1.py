@@ -137,7 +137,10 @@ def _load_frozen_schema() -> dict[str, Any]:
     if not schema_path.is_file():
         raise SchemaIntegrityError(f"Frozen Schema is missing: {SCHEMA_FILENAME}")
     raw = schema_path.read_bytes()
-    actual_hash = hashlib.sha256(raw).hexdigest()
+    # Git may materialize text files as CRLF on Windows. The frozen digest is
+    # defined over canonical LF bytes so a checkout conversion is not mistaken
+    # for a content change.
+    actual_hash = hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
     if actual_hash != SCHEMA_SHA256:
         raise SchemaIntegrityError(
             f"Frozen Schema SHA-256 mismatch: {actual_hash}"
