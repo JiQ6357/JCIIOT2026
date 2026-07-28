@@ -24,7 +24,12 @@ from robot_agent.workflows.l1_plan_schema_v1 import (
 )
 
 
-CONTEXT_VERSION = "1.0"
+CONTEXT_VERSION = "1.1"
+
+VALID_L1_CANDIDATE_INSTANCES = (
+    "line_5_container_h01_near",
+    "line_5_container_h01_far",
+)
 
 
 class KnowledgeValidationError(ValueError):
@@ -106,11 +111,13 @@ def _structured_open_questions(source: Mapping[str, Any]) -> list[dict[str, Any]
     structured: list[dict[str, Any]] = []
     question_specs = [
         (
-            "target_instance_resolution",
+            "runtime_candidate_selection",
             [
-                "current input_5 visual observation",
+                "candidate is in the configured valid candidate set",
                 "object category match",
-                "scene instance mapping",
+                "current visibility or runtime metadata",
+                "reachability evidence",
+                "path and grasp safety evidence",
             ],
         ),
         (
@@ -153,12 +160,12 @@ def _structured_open_questions(source: Mapping[str, Any]) -> list[dict[str, Any]
             }
         )
     if not any(
-        item["id"] == "target_instance_resolution"
+        item["id"] == "runtime_candidate_selection"
         and item["blocking"] is True
         for item in structured
     ):
         raise KnowledgeValidationError(
-            "target instance resolution must remain blocking"
+            "runtime candidate selection must remain blocking"
         )
     return structured
 
@@ -283,15 +290,39 @@ def adapt_l1_knowledge(source: Mapping[str, Any]) -> dict[str, Any]:
             "platform target distance threshold must be the reviewed 0.8 m"
         )
 
-    candidates = objects.get("runtime_candidate_ids")
-    if not isinstance(candidates, list) or len(candidates) < 2:
+    candidates = objects.get("valid_candidate_instances")
+    if not isinstance(candidates, list) or len(candidates) != 2:
         raise KnowledgeValidationError(
-            "$.scene.objects.runtime_candidate_ids must contain near/far candidates"
+            "$.scene.objects.valid_candidate_instances must contain two candidates"
         )
     candidate_values = [
-        _require_nonempty_string(item, "$.scene.objects.runtime_candidate_ids[]")
+        _require_nonempty_string(item, "$.scene.objects.valid_candidate_instances[]")
         for item in candidates
     ]
+    if tuple(candidate_values) != VALID_L1_CANDIDATE_INSTANCES:
+        raise KnowledgeValidationError(
+            "valid L1 candidate set must equal the reviewed near/far instances"
+        )
+    if objects.get("runtime_default_is_official_rule") is not False:
+        raise KnowledgeValidationError(
+            "runtime default must not be treated as an official selection rule"
+        )
+    if objects.get("evaluator_accepts_any_configured_candidate") is not True:
+        raise KnowledgeValidationError(
+            "evaluator must accept either configured L1 candidate"
+        )
+    if objects.get("evaluator_accepts_arbitrary_same_category_object") is not False:
+        raise KnowledgeValidationError(
+            "evaluator scope must remain limited to configured candidates"
+        )
+    if objects.get("official_unique_instance_required") is not False:
+        raise KnowledgeValidationError(
+            "knowledge must not require a unique official instance"
+        )
+    if objects.get("runtime_selection_required_before_execution") is not True:
+        raise KnowledgeValidationError(
+            "runtime candidate selection must be required before execution"
+        )
 
     source_records = source.get("sources")
     if not isinstance(source_records, list) or not source_records:
@@ -340,9 +371,16 @@ def adapt_l1_knowledge(source: Mapping[str, Any]) -> dict[str, Any]:
         "object": {
             "canonical_category": canonical,
             "display_name": "蓝色中空塑料箱",
-            "runtime_candidates": candidate_values,
+            "valid_candidate_instances": candidate_values,
             "resolved_object_instance": None,
             "near_far_are_official_target_names": False,
+            "official_unique_instance_required": False,
+            "runtime_selection_required_before_execution": True,
+            "both_candidates_allowed_by_task_config": True,
+            "evaluator_accepts_any_configured_candidate": True,
+            "evaluator_accepts_arbitrary_same_category_object": False,
+            "default_object_map_is_selection_authority": False,
+            "candidate_name_is_selection_authority": False,
         },
         "route": {
             "source_station": source_name,
@@ -357,7 +395,9 @@ def adapt_l1_knowledge(source: Mapping[str, Any]) -> dict[str, Any]:
         "required_constraints": adapted_required,
         "forbidden_assumptions": [
             "near/far are runtime candidates, not official target names",
-            "do not resolve the target instance from a runtime default",
+            "do not select a candidate from the near/far name itself",
+            "do not select a candidate from default_object_map alone",
+            "do not treat arbitrary same-category scene objects as valid candidates",
             "do not treat the platform distance threshold as complete success",
         ],
         "official_success": official_success,
@@ -392,6 +432,26 @@ def _validate_adapted(adapted: Mapping[str, Any]) -> None:
         )
     if obj.get("near_far_are_official_target_names") is not False:
         raise KnowledgeValidationError("near/far official-target flag must be false")
+    if tuple(obj.get("valid_candidate_instances", ())) != (
+        VALID_L1_CANDIDATE_INSTANCES
+    ):
+        raise KnowledgeValidationError("adapted valid candidate set is invalid")
+    if obj.get("official_unique_instance_required") is not False:
+        raise KnowledgeValidationError("official unique-instance flag must be false")
+    if obj.get("runtime_selection_required_before_execution") is not True:
+        raise KnowledgeValidationError(
+            "runtime candidate selection requirement is missing"
+        )
+    if obj.get("both_candidates_allowed_by_task_config") is not True:
+        raise KnowledgeValidationError("task-config candidate semantics are invalid")
+    if obj.get("evaluator_accepts_any_configured_candidate") is not True:
+        raise KnowledgeValidationError("evaluator candidate semantics are invalid")
+    if obj.get("evaluator_accepts_arbitrary_same_category_object") is not False:
+        raise KnowledgeValidationError("evaluator scope is too broad")
+    if obj.get("default_object_map_is_selection_authority") is not False:
+        raise KnowledgeValidationError("default object map authority is invalid")
+    if obj.get("candidate_name_is_selection_authority") is not False:
+        raise KnowledgeValidationError("candidate-name authority is invalid")
     if (
         route.get("source_station"),
         route.get("source_mapping"),
@@ -417,12 +477,12 @@ def _validate_adapted(adapted: Mapping[str, Any]) -> None:
     questions = adapted.get("open_questions")
     if not isinstance(questions, list) or not any(
         isinstance(item, Mapping)
-        and item.get("id") == "target_instance_resolution"
+        and item.get("id") == "runtime_candidate_selection"
         and item.get("blocking") is True
         for item in questions
     ):
         raise KnowledgeValidationError(
-            "blocking target instance question is missing"
+            "blocking runtime candidate selection question is missing"
         )
 
 
@@ -456,7 +516,19 @@ def build_l1_planner_context(
             "resolved_object_instance": None,
             "unresolved_instance_status": "ambiguous",
             "candidate_plan_executable": False,
-            "require_current_scene_evidence": True,
+            "official_unique_instance_required": False,
+            "runtime_selection_required_before_execution": True,
+            "selector_must_choose_from_valid_candidate_instances": True,
+            "selector_evidence_dimensions": [
+                "visibility",
+                "reachability",
+                "path_safety",
+                "grasp_safety",
+                "motion_cost",
+            ],
+            "candidate_name_selection_forbidden": True,
+            "default_object_map_only_selection_forbidden": True,
+            "planner_must_preserve_selector_result": True,
         },
         "provenance": {
             "authority": adapted.get("provenance", {}).get("authority"),
@@ -476,6 +548,7 @@ def build_l1_planner_context(
 __all__ = [
     "CONTEXT_VERSION",
     "KnowledgeValidationError",
+    "VALID_L1_CANDIDATE_INSTANCES",
     "adapt_l1_knowledge",
     "build_l1_planner_context",
     "load_l1_knowledge",

@@ -13,17 +13,26 @@
     },
     "forbidden_assumptions": [
       "near/far are runtime candidates, not official target names",
-      "do not resolve the target instance from a runtime default",
+      "do not select a candidate from the near/far name itself",
+      "do not select a candidate from default_object_map alone",
+      "do not treat arbitrary same-category scene objects as valid candidates",
       "do not treat the platform distance threshold as complete success"
     ],
-    "knowledge_hash_sha256": "195f3d9d8100687428a6115631fedc28b1f91cf545e013a4b7402a6a87f83610",
-    "knowledge_version": "0.2-reviewed-draft",
+    "knowledge_hash_sha256": "8176b1d3858f792929f8076c8f1f6acf28fffaf9cb8fdccee0fe0b56ff3328cd",
+    "knowledge_version": "0.3-candidate-set-reviewed",
     "object": {
+      "both_candidates_allowed_by_task_config": true,
+      "candidate_name_is_selection_authority": false,
       "canonical_category": "blue_hollow_plastic_box",
+      "default_object_map_is_selection_authority": false,
       "display_name": "\u84dd\u8272\u4e2d\u7a7a\u5851\u6599\u7bb1",
+      "evaluator_accepts_any_configured_candidate": true,
+      "evaluator_accepts_arbitrary_same_category_object": false,
       "near_far_are_official_target_names": false,
+      "official_unique_instance_required": false,
       "resolved_object_instance": null,
-      "runtime_candidates": [
+      "runtime_selection_required_before_execution": true,
+      "valid_candidate_instances": [
         "line_5_container_h01_near",
         "line_5_container_h01_far"
       ]
@@ -63,12 +72,14 @@
     "open_questions": [
       {
         "blocking": true,
-        "id": "target_instance_resolution",
-        "question": "Which near/far runtime instance is uniquely supported by the current input_5 scene evidence?",
+        "id": "runtime_candidate_selection",
+        "question": "Which valid candidate should be selected for this run based on current visibility, reachability and safety evidence?",
         "required_evidence": [
-          "current input_5 visual observation",
+          "candidate is in the configured valid candidate set",
           "object category match",
-          "scene instance mapping"
+          "current visibility or runtime metadata",
+          "reachability evidence",
+          "path and grasp safety evidence"
         ]
       },
       {
@@ -206,5 +217,5 @@
     }
   },
   "artifact_version": "1.0",
-  "source_yaml_sha256": "838236fed2ec4923adcdc9cb75fdd490aad9f16da41af719d890aba336971a92"
+  "source_yaml_sha256": "16213533b53a5910e6cfa4e67e3c8f17de8b02a6d28a63f01a1fb81deb920ed8"
 }

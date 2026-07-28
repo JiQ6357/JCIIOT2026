@@ -32,7 +32,7 @@ RAW_SCHEMA_SHA256 = (
     "f5ca86cebcd5091a46dc5851441b02f769b0f4f0c3d33b976dced32acd749289"
 )
 EXPECTED_L1_KNOWLEDGE_SHA256 = (
-    "bf64ae187d4a053ab50bdb4b6f28c0a6882bb13d351e2db19959438033ec8fcb"
+    "7e80b49ec8c7f661c02485485c5655d516309a784d835686c615c3262a297e7a"
 )
 RAW_TOP_LEVEL_FIELDS = (
     "schema_version",
@@ -78,20 +78,23 @@ RAW_AMBIGUOUS_EXAMPLE: dict[str, Any] = {
         "resolved_object_instance": None,
     },
     "assumptions": [
-        "No near/far runtime instance is resolved by the current evidence."
+        "Both near/far instances are valid configured candidates.",
+        "No candidate has been selected for this run by the local selector.",
     ],
     "open_questions": [
         {
-            "id": "target_instance_resolution",
+            "id": "runtime_candidate_selection",
             "question": (
-                "Which near/far runtime instance is uniquely supported by the "
-                "current input_5 scene evidence?"
+                "Which valid candidate should be selected for this run based on "
+                "current visibility, reachability and safety evidence?"
             ),
             "blocking": True,
             "required_evidence": [
-                "current input_5 visual observation",
+                "candidate is in the configured valid candidate set",
                 "object category match",
-                "scene instance mapping",
+                "current visibility or runtime metadata",
+                "reachability evidence",
+                "path and grasp safety evidence",
             ],
         }
     ],
@@ -100,16 +103,16 @@ RAW_AMBIGUOUS_EXAMPLE: dict[str, Any] = {
             "step": 1,
             "skill": "analyze_supply",
             "purpose": (
-                "Observe input_5 and gather evidence that can uniquely resolve "
-                "the blue hollow plastic box instance."
+                "Gather current evidence for deterministic selection from the "
+                "configured valid L1 candidate set."
             ),
             "preconditions": [
                 "Current input_5 visual evidence is available.",
                 "No candidate is selected before sufficient evidence exists.",
             ],
             "success_checks": [
-                "Both runtime candidates are evaluated against the target category.",
-                "The result either uniquely resolves one instance or remains ambiguous.",
+                "Only configured candidates are evaluated.",
+                "The local selector either selects one safe candidate or remains ambiguous.",
             ],
             "failure_response": (
                 "Remain ambiguous, do not guess, and report the missing evidence."

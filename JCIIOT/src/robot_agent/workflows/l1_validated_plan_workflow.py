@@ -17,6 +17,10 @@ from collections.abc import Callable, Collection, Mapping
 from pathlib import Path
 from typing import Any
 
+from robot_agent.workflows.l1_candidate_selector import (
+    CandidateSelectionReasonCode,
+    candidate_set_hash,
+)
 from robot_agent.workflows.l1_knowledge_adapter import (
     KnowledgeValidationError,
     build_l1_planner_context,
@@ -46,10 +50,10 @@ from robot_agent.workflows.l1_raw_plan_schema_v1 import (
 KNOWLEDGE_ARTIFACT_VERSION = "1.0"
 KNOWLEDGE_FILENAME = "l1_sop_knowledge_v1.json"
 KNOWLEDGE_SHA256 = (
-    "bf64ae187d4a053ab50bdb4b6f28c0a6882bb13d351e2db19959438033ec8fcb"
+    "7e80b49ec8c7f661c02485485c5655d516309a784d835686c615c3262a297e7a"
 )
 SOURCE_YAML_SHA256 = (
-    "838236fed2ec4923adcdc9cb75fdd490aad9f16da41af719d890aba336971a92"
+    "16213533b53a5910e6cfa4e67e3c8f17de8b02a6d28a63f01a1fb81deb920ed8"
 )
 
 DEFAULT_SCENE_CONTEXT: dict[str, Any] = {
@@ -61,6 +65,11 @@ DEFAULT_SCENE_CONTEXT: dict[str, Any] = {
     "robot_pose_known": False,
     "gripper_empty": None,
     "obstacles_known": False,
+    "selection_reason_code": None,
+    "selection_evidence": [],
+    "selection_policy": {},
+    "selected_at": None,
+    "candidate_set_hash": None,
 }
 
 _SCENE_KEYS = frozenset(DEFAULT_SCENE_CONTEXT)
@@ -147,6 +156,39 @@ def _normalize_scene_context(scene_context: Mapping[str, Any]) -> dict[str, Any]
     for key in ("source_area_clear", "target_area_clear", "gripper_empty"):
         if scene[key] is not None and not isinstance(scene[key], bool):
             raise ValueError(f"{key} must be boolean or null")
+    if scene["selection_reason_code"] is not None and (
+        not isinstance(scene["selection_reason_code"], str)
+        or not scene["selection_reason_code"].strip()
+    ):
+        raise ValueError("selection_reason_code must be null or non-empty string")
+    if not isinstance(scene["selection_evidence"], list):
+        raise ValueError("selection_evidence must be a list")
+    if not isinstance(scene["selection_policy"], Mapping):
+        raise ValueError("selection_policy must be a mapping")
+    if scene["selected_at"] is not None and (
+        not isinstance(scene["selected_at"], str)
+        or not scene["selected_at"].strip()
+    ):
+        raise ValueError("selected_at must be null or non-empty string")
+    if scene["candidate_set_hash"] is not None and (
+        not isinstance(scene["candidate_set_hash"], str)
+        or not re.fullmatch(r"[0-9a-f]{64}", scene["candidate_set_hash"])
+    ):
+        raise ValueError("candidate_set_hash must be null or lowercase SHA-256")
+    if resolved is not None:
+        selected_reason_codes = {
+            CandidateSelectionReasonCode.SELECTED_UNIQUE_ELIGIBLE,
+            CandidateSelectionReasonCode.SELECTED_LOWEST_MOTION_COST,
+            CandidateSelectionReasonCode.SELECTED_DETERMINISTIC_TIE_BREAK,
+        }
+        if scene["selection_reason_code"] not in selected_reason_codes:
+            raise ValueError("resolved scene requires a selected reason code")
+        if not scene["selection_evidence"]:
+            raise ValueError("resolved scene requires selection evidence")
+        if not scene["selection_policy"]:
+            raise ValueError("resolved scene requires selection policy")
+        if scene["candidate_set_hash"] != candidate_set_hash(candidates):
+            raise ValueError("resolved scene candidate_set_hash mismatch")
 
     _assert_no_sensitive_data(scene, label="scene_context")
     return scene
@@ -220,6 +262,11 @@ def build_l1_planning_messages(
 
     planner_context = build_l1_planner_context(adapted)
     scene = _normalize_scene_context(scene_context)
+    valid_candidates = planner_context["object"]["valid_candidate_instances"]
+    if set(scene["candidate_instances"]) != set(valid_candidates):
+        raise ValueError(
+            "scene candidate_instances must equal the configured valid candidate set"
+        )
     skills = _normalize_allowed_skills(allowed_skills)
     raw_schema = load_l1_raw_plan_schema()
 
@@ -232,9 +279,15 @@ def build_l1_planning_messages(
         "Never use any alternative question field name. Every candidate_plan and "
         "plan step must contain step, skill, purpose, preconditions, success_checks, "
         "and failure_response. Put conditions in preconditions; never add a "
-        "condition field. Never guess whether a near/far candidate is the target. "
-        "If the instance is unresolved, return status=ambiguous, executable=false, "
-        "plan=[], and put review-only conditional steps in candidate_plan. "
+        "condition field. Both configured near/far instances are valid candidates; "
+        "there is no unique official target instance to discover. "
+        "resolved_object_instance means the candidate selected for this run by the "
+        "local deterministic selector. If scene_context provides it, use exactly "
+        "that instance and never replace it. Never select from the near/far name, "
+        "default_object_map, or any object outside valid_candidate_instances. "
+        "If scene_context has no selected instance, return status=ambiguous, "
+        "executable=false, plan=[], and keep runtime_candidate_selection blocking. "
+        "Put review-only conditional steps in candidate_plan. "
         "candidate_plan is never executable. A formal non-empty plan is allowed "
         "only for status=ready with a resolved instance and no blocking question. "
         "Never output actions, trajectory, score, reasoning, or execution claims."
@@ -281,6 +334,13 @@ def build_l1_planning_messages(
                     "candidate_plan": [],
                     "invalid_reasons_required": True,
                 },
+            },
+            "candidate_selection_rules": {
+                "valid_candidate_instances": list(valid_candidates),
+                "official_unique_instance_required": False,
+                "resolved_instance_source": "local_deterministic_selector",
+                "planner_may_replace_selector_result": False,
+                "unselected_status": "ambiguous",
             },
             "forbidden_fields": [
                 "provenance",
