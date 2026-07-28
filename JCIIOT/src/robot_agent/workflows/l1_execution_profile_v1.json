@@ -1,0 +1,123 @@
+{
+  "profile_version": "1.0",
+  "task_id": "L1",
+  "environment_id": "FactorySorting1_3FO3ERFHISEM",
+  "valid_candidates": [
+    "line_5_container_h01_near",
+    "line_5_container_h01_far"
+  ],
+  "execution_supported_candidates": [
+    "line_5_container_h01_near"
+  ],
+  "profiles": {
+    "line_5_container_h01_near": {
+      "source_station": "Pick Station 2",
+      "source_mapping": "input_5",
+      "destination_station": "Place Station 3",
+      "destination_mapping": "output_4",
+      "approach_target": {
+        "position_m": [
+          8.0,
+          4.6,
+          0.0
+        ],
+        "yaw_rad": -3.139453,
+        "support_status": "verified",
+        "evidence_level": "A"
+      },
+      "grasp_target": {
+        "initial_base_position_m": [
+          8.0,
+          4.6,
+          0.0
+        ],
+        "initial_base_yaw_rad": -3.139453,
+        "support_status": "verified",
+        "evidence_level": "A"
+      },
+      "object_name": "line_5_container_h01_near",
+      "left_grasp_site": "line_5_container_h01_near_left_grasp_site",
+      "right_grasp_site": "line_5_container_h01_near_right_grasp_site",
+      "checkpoint_id": "model_epoch_150.pth",
+      "checkpoint_sha256": "ef5910f6a9f6309b5ced617762dffeb1169a8b0cfcea892d158e6b483252169f",
+      "checkpoint_execution_coverage": "verified",
+      "training_dataset_coverage": "unknown",
+      "policy_binding_mode": "fixed_scene_execution_profile",
+      "success_checker_mode": "bimanual_fingerpad_contact_and_lift",
+      "place_continuity_mode": "backend_held_crate_name",
+      "evidence_ids": [
+        "E_TASK_CONFIG_L1_CANDIDATES",
+        "E_TASK_CONFIG_INPUT5_POSE",
+        "E_NEAR_INSTANCE_GRASP_SITES_SOURCE",
+        "E_NEAR_CHECKPOINT_RUNTIME_SUCCESS",
+        "E_NEAR_GRASP_AND_LIFT_RUNTIME_SUCCESS",
+        "E_NEAR_PLACE_RUNTIME_SUCCESS",
+        "E_NEAR_SCORE_10_OF_10"
+      ]
+    }
+  },
+  "unsupported_candidates": {
+    "line_5_container_h01_far": {
+      "reason_codes": [
+        "GRASP_SITE_SUPPORT_MISSING",
+        "APPROACH_POSE_SUPPORT_MISSING",
+        "POLICY_TRAINING_COVERAGE_UNKNOWN"
+      ],
+      "blocking_unknowns": [
+        "No far-specific approach or grasp pose is configured.",
+        "The current scene source does not add far instance left/right grasp sites.",
+        "The unavailable training dataset prevents direct far training-coverage verification.",
+        "No far end-to-end checkpoint execution evidence was found."
+      ]
+    }
+  },
+  "provenance": {
+    "phase_one_conclusion": "NEAR_EXECUTION_PROFILE_VERIFIED",
+    "selection_basis": "execution_profile_support",
+    "profile_content_sha256": "2206d1d38f845886a2c5017f0308e974f93e79572c4d8bc8f7837b3a15ad424d",
+    "profile_file_hash_location": "l1_target_binding.L1_EXECUTION_PROFILE_FILE_SHA256",
+    "evidence_catalog": {
+      "E_TASK_CONFIG_L1_CANDIDATES": {
+        "file": "JCIIOT/knowledge/task_config.json",
+        "section": "tasks[L1].object",
+        "level": "A"
+      },
+      "E_TASK_CONFIG_INPUT5_POSE": {
+        "file": "JCIIOT/knowledge/task_config.json",
+        "section": "grasp_poses.input_5",
+        "level": "A"
+      },
+      "E_NEAR_INSTANCE_GRASP_SITES_SOURCE": {
+        "file": "JCIIOT/robosuite/robosuite/environments/factory_sorting/factory_sorting_1_3fo3erfhisem.py",
+        "section": "_construct_line_5_container_h01_replacements; _add_line_5_container_h01_edge_sites",
+        "level": "A"
+      },
+      "E_NEAR_CHECKPOINT_RUNTIME_SUCCESS": {
+        "file": "JCIIOT/recordings/FactorySorting1_3FO3ERFHISEM/subprocess_20260629_164216.log",
+        "section": "checkpoint load, BC input, grasp execution",
+        "level": "A"
+      },
+      "E_NEAR_GRASP_AND_LIFT_RUNTIME_SUCCESS": {
+        "file": "JCIIOT/recordings/FactorySorting1_3FO3ERFHISEM/subprocess_20260629_164216.log",
+        "section": "fingerpad contacts, lift, transport attachment",
+        "level": "A"
+      },
+      "E_NEAR_PLACE_RUNTIME_SUCCESS": {
+        "file": "JCIIOT/recordings/FactorySorting1_3FO3ERFHISEM/result_20260629_164216.json",
+        "section": "result.steps move/pick_up/move/place_down",
+        "level": "A"
+      },
+      "E_NEAR_SCORE_10_OF_10": {
+        "file": "JCIIOT/recordings/FactorySorting1_3FO3ERFHISEM/score_20260629_164216_OK.json",
+        "section": "score and step scores",
+        "level": "A"
+      }
+    },
+    "limitations": [
+      "The checkpoint has no target ID or object-name observation.",
+      "This profile is not target-conditioned and must not be reused for another instance.",
+      "The configured training dataset is absent locally; direct dataset coverage remains unknown.",
+      "This offline artifact is not integrated with skill dispatch."
+    ]
+  }
+}
