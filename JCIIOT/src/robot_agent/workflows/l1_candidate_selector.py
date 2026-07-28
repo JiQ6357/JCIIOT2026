@@ -26,7 +26,7 @@ DEFAULT_SELECTION_POLICY: dict[str, Any] = {
 }
 
 _POLICY_KEYS = frozenset(DEFAULT_SELECTION_POLICY)
-_OBSERVATION_KEYS = frozenset(
+_REQUIRED_OBSERVATION_KEYS = frozenset(
     {
         "instance_id",
         "category_match",
@@ -41,6 +41,16 @@ _OBSERVATION_KEYS = frozenset(
         "observation_timestamp",
     }
 )
+_OPTIONAL_OBSERVATION_KEYS = frozenset(
+    {
+        "coordinate_frame",
+        "position_unit",
+        "cost_type",
+        "evidence_quality",
+        "motion_cost_details",
+    }
+)
+_OBSERVATION_KEYS = _REQUIRED_OBSERVATION_KEYS | _OPTIONAL_OBSERVATION_KEYS
 _SECRET_RE = re.compile(
     r"(?i)(?:api[_ -]?key|authorization|bearer)\s*[:=]\s*[\"']?"
     r"[A-Za-z0-9_.\-]{12,}"
@@ -58,6 +68,9 @@ class CandidateSelectionReasonCode:
     SELECTED_DETERMINISTIC_TIE_BREAK = "SELECTED_DETERMINISTIC_TIE_BREAK"
     AMBIGUOUS_INSUFFICIENT_SAFETY_EVIDENCE = (
         "AMBIGUOUS_INSUFFICIENT_SAFETY_EVIDENCE"
+    )
+    AMBIGUOUS_INSUFFICIENT_CANDIDATE_EVIDENCE = (
+        "AMBIGUOUS_INSUFFICIENT_CANDIDATE_EVIDENCE"
     )
     AMBIGUOUS_MOTION_COST_UNAVAILABLE = "AMBIGUOUS_MOTION_COST_UNAVAILABLE"
     NO_ELIGIBLE_CANDIDATE = "NO_ELIGIBLE_CANDIDATE"
@@ -189,19 +202,29 @@ def _normalize_policy(selection_policy: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _normalize_observations(
-    candidate_observations: Collection[Mapping[str, Any]],
+    candidate_observations: (
+        Collection[Mapping[str, Any]] | Mapping[str, Mapping[str, Any]]
+    ),
 ) -> tuple[dict[str, Any], ...]:
-    if isinstance(candidate_observations, (str, bytes)) or not isinstance(
-        candidate_observations, Collection
+    keyed_observations: Mapping[str, Mapping[str, Any]] | None = None
+    if isinstance(candidate_observations, Mapping):
+        keyed_observations = candidate_observations
+        observation_values: Collection[Mapping[str, Any]] = tuple(
+            candidate_observations.values()
+        )
+    else:
+        observation_values = candidate_observations
+    if isinstance(observation_values, (str, bytes)) or not isinstance(
+        observation_values, Collection
     ):
         raise ValueError("candidate_observations must be a collection")
     normalized: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for index, value in enumerate(candidate_observations):
+    for index, value in enumerate(observation_values):
         if not isinstance(value, Mapping):
             raise ValueError(f"candidate_observations[{index}] must be a mapping")
         unknown = set(value).difference(_OBSERVATION_KEYS)
-        missing = _OBSERVATION_KEYS.difference(value)
+        missing = _REQUIRED_OBSERVATION_KEYS.difference(value)
         if unknown or missing:
             raise ValueError(
                 f"candidate_observations[{index}] keys mismatch; "
@@ -211,26 +234,44 @@ def _normalize_observations(
             dict(value),
             label=f"candidate_observations[{index}]",
         )
+        for key in _OPTIONAL_OBSERVATION_KEYS:
+            item.setdefault(key, None)
         instance_id = item["instance_id"]
         if not isinstance(instance_id, str) or not instance_id.strip():
             raise ValueError("instance_id must be a non-empty string")
         instance_id = instance_id.strip()
+        if keyed_observations is not None:
+            matching_keys = [
+                key
+                for key, candidate in keyed_observations.items()
+                if candidate is value
+            ]
+            if (
+                len(matching_keys) != 1
+                or not isinstance(matching_keys[0], str)
+                or matching_keys[0] != instance_id
+            ):
+                raise ValueError(
+                    "candidate observation mapping keys must equal instance_id"
+                )
         if instance_id in seen:
             raise ValueError("candidate observation IDs must be unique")
         seen.add(instance_id)
         item["instance_id"] = instance_id
         for key in ("category_match", "station_match", "visible"):
-            if not isinstance(item[key], bool):
-                raise ValueError(f"{key} must be boolean")
+            if item[key] is not None and not isinstance(item[key], bool):
+                raise ValueError(f"{key} must be boolean or null")
         confidence = item["visibility_confidence"]
-        if (
+        if confidence is not None and (
             isinstance(confidence, bool)
             or not isinstance(confidence, (int, float))
             or not math.isfinite(float(confidence))
             or not 0.0 <= float(confidence) <= 1.0
         ):
-            raise ValueError("visibility_confidence must be within [0, 1]")
-        item["visibility_confidence"] = float(confidence)
+            raise ValueError("visibility_confidence must be null or within [0, 1]")
+        item["visibility_confidence"] = (
+            None if confidence is None else float(confidence)
+        )
         for key in ("reachable", "path_clear", "grasp_area_clear"):
             if item[key] is not None and not isinstance(item[key], bool):
                 raise ValueError(f"{key} must be boolean or null")
@@ -259,6 +300,15 @@ def _normalize_observations(
         item["observation_timestamp"] = (
             None if timestamp is None else timestamp.strip()
         )
+        for key in ("coordinate_frame", "position_unit", "cost_type"):
+            if item[key] is not None and (
+                not isinstance(item[key], str) or not item[key].strip()
+            ):
+                raise ValueError(f"{key} must be a non-empty string or null")
+            item[key] = None if item[key] is None else item[key].strip()
+        for key in ("evidence_quality", "motion_cost_details"):
+            if item[key] is not None and not isinstance(item[key], Mapping):
+                raise ValueError(f"{key} must be a mapping or null")
         normalized.append(item)
     return tuple(normalized)
 
@@ -294,7 +344,9 @@ def _invalid_decision(
 def select_l1_candidate(
     *,
     valid_candidates: Collection[str],
-    candidate_observations: Collection[Mapping[str, Any]],
+    candidate_observations: (
+        Collection[Mapping[str, Any]] | Mapping[str, Mapping[str, Any]]
+    ),
     selection_policy: Mapping[str, Any],
 ) -> CandidateSelectionDecision:
     """Select one valid L1 instance using explicit, deterministic evidence."""
@@ -353,10 +405,12 @@ def select_l1_candidate(
     rejected: list[dict[str, Any]] = []
     eligible: list[dict[str, Any]] = []
     evaluation_evidence: list[dict[str, Any]] = []
+    unresolved_by_candidate: dict[str, list[str]] = {}
     for instance_id in valid:
         item = by_id.get(instance_id)
         reason_codes: list[str] = []
         reasons: list[str] = []
+        unresolved_codes: list[str] = []
         if item is None:
             reason_codes.append("MISSING_OBSERVATION")
             reasons.append("no current observation was supplied")
@@ -367,10 +421,14 @@ def select_l1_candidate(
                 ("NOT_VISIBLE", "visible", "candidate is not visible"),
             )
             for code, key, message in checks:
-                if item[key] is not True:
+                if item[key] is False:
                     reason_codes.append(code)
                     reasons.append(message)
-            if item["visibility_confidence"] < threshold:
+                elif item[key] is None:
+                    unresolved_codes.append(f"{key.upper()}_EVIDENCE_MISSING")
+            if item["visibility_confidence"] is None:
+                unresolved_codes.append("VISIBILITY_CONFIDENCE_MISSING")
+            elif item["visibility_confidence"] < threshold:
                 reason_codes.append("LOW_VISIBILITY_CONFIDENCE")
                 reasons.append(
                     "visibility confidence is below the fixed threshold"
@@ -387,6 +445,8 @@ def select_l1_candidate(
                 if item[key] is False:
                     reason_codes.append(code)
                     reasons.append(message)
+                elif item[key] is None:
+                    unresolved_codes.append(f"{key.upper()}_EVIDENCE_MISSING")
         if reason_codes:
             rejected.append(
                 {
@@ -397,11 +457,14 @@ def select_l1_candidate(
             )
         else:
             eligible.append(item)
+            if unresolved_codes:
+                unresolved_by_candidate[instance_id] = unresolved_codes
         evaluation_evidence.append(
             {
                 "instance_id": instance_id,
                 "eligible": not reason_codes,
                 "reason_codes": reason_codes,
+                "unresolved_reason_codes": unresolved_codes,
                 "observation": copy.deepcopy(item),
             }
         )
@@ -425,15 +488,19 @@ def select_l1_candidate(
             selected_at=None,
         )
 
-    incomplete_safety = [
-        item["instance_id"]
-        for item in eligible
-        if any(
-            item[key] is not True
-            for key in ("reachable", "path_clear", "grasp_area_clear")
+    if unresolved_by_candidate:
+        unresolved_codes = {
+            code
+            for codes in unresolved_by_candidate.values()
+            for code in codes
+        }
+        safety_only = unresolved_codes.issubset(
+            {
+                "REACHABLE_EVIDENCE_MISSING",
+                "PATH_CLEAR_EVIDENCE_MISSING",
+                "GRASP_AREA_CLEAR_EVIDENCE_MISSING",
+            }
         )
-    ]
-    if incomplete_safety:
         return CandidateSelectionDecision(
             status="ambiguous",
             selected_instance=None,
@@ -442,10 +509,12 @@ def select_l1_candidate(
             rejected_candidates=tuple(rejected),
             reason_code=(
                 CandidateSelectionReasonCode.AMBIGUOUS_INSUFFICIENT_SAFETY_EVIDENCE
+                if safety_only
+                else CandidateSelectionReasonCode.AMBIGUOUS_INSUFFICIENT_CANDIDATE_EVIDENCE
             ),
             reasons=(
-                "eligible candidates lack explicit reachability, path, or grasp "
-                "safety evidence",
+                "one or more non-rejected candidates lack required current "
+                "selection evidence",
             ),
             evidence=tuple(evaluation_evidence),
             safe_to_update_scene_context=False,
