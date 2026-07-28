@@ -48,6 +48,8 @@ from robot_agent.workflows.l1_raw_plan_schema_v1 import (
 
 
 KNOWLEDGE_ARTIFACT_VERSION = "1.0"
+L1_READY_PLAN_CONTRACT_VERSION = "1.1-exact-four-step"
+L1_READY_FORMAL_SKILLS = ("move", "pick_up", "move", "place_down")
 KNOWLEDGE_FILENAME = "l1_sop_knowledge_v1.json"
 KNOWLEDGE_SHA256 = (
     "7e80b49ec8c7f661c02485485c5655d516309a784d835686c615c3262a297e7a"
@@ -246,6 +248,99 @@ def load_l1_workflow_knowledge(
     return copy.deepcopy(artifact)
 
 
+def _build_l1_ready_plan_example() -> dict[str, Any]:
+    """Derive the ready example from the frozen Raw Contract example."""
+
+    value = copy.deepcopy(RAW_AMBIGUOUS_EXAMPLE)
+    value["status"] = "ready"
+    value["executable"] = True
+    value["task"]["resolved_object_instance"] = (
+        "line_5_container_h01_near"
+    )
+    value["assumptions"] = [
+        (
+            "The local deterministic selector resolved "
+            "line_5_container_h01_near using the reviewed execution profile."
+        ),
+        "This is a Plan-only response; no physical action has been executed.",
+    ]
+    value["open_questions"] = []
+    value["candidate_plan"] = []
+    value["plan"] = [
+        {
+            "step": 1,
+            "skill": "move",
+            "purpose": (
+                "Move to Pick Station 2 / input_5 using the reviewed near "
+                "execution-profile approach target without grasping."
+            ),
+            "preconditions": [
+                "selected_instance is line_5_container_h01_near.",
+                "The reviewed near execution profile remains valid.",
+            ],
+            "success_checks": [
+                "The source approach target is reached.",
+                "The selected instance remains line_5_container_h01_near.",
+            ],
+            "failure_response": "Stop before grasping and report the failure.",
+        },
+        {
+            "step": 2,
+            "skill": "pick_up",
+            "purpose": (
+                "Grasp line_5_container_h01_near and confirm stable "
+                "dual-gripper holding without using a legacy default."
+            ),
+            "preconditions": [
+                "The robot is at the reviewed input_5 approach target.",
+                "The object is line_5_container_h01_near, not far.",
+            ],
+            "success_checks": [
+                "Both grippers stably hold line_5_container_h01_near.",
+                "No legacy default or alternate instance was selected.",
+            ],
+            "failure_response": "Stop without transport and report the failure.",
+        },
+        {
+            "step": 3,
+            "skill": "move",
+            "purpose": (
+                "Move to Place Station 3 / output_4 while continuously "
+                "holding line_5_container_h01_near."
+            ),
+            "preconditions": [
+                "The held object is line_5_container_h01_near.",
+                "Object selection is frozen and cannot be repeated.",
+            ],
+            "success_checks": [
+                "The destination approach target is reached.",
+                "The same near object remains held during transport.",
+            ],
+            "failure_response": "Stop transport safely and report the failure.",
+        },
+        {
+            "step": 4,
+            "skill": "place_down",
+            "purpose": (
+                "Place line_5_container_h01_near inside output_4 and fully "
+                "release it without adding a fifth verification step."
+            ),
+            "preconditions": [
+                "The robot is at Place Station 3 / output_4.",
+                "The held object remains line_5_container_h01_near.",
+            ],
+            "success_checks": [
+                "The object is inside the designated output_4 area.",
+                "The object is stable, not tipped, and not out of bounds.",
+                "Both grippers are fully detached from the object.",
+            ],
+            "failure_response": "Stop and report the placement failure.",
+        },
+    ]
+    value["invalid_reasons"] = []
+    return value
+
+
 def build_l1_planning_messages(
     knowledge: Mapping[str, Any],
     *,
@@ -269,6 +364,13 @@ def build_l1_planning_messages(
         )
     skills = _normalize_allowed_skills(allowed_skills)
     raw_schema = load_l1_raw_plan_schema()
+    ready_example = _build_l1_ready_plan_example()
+    ready_report = validate_l1_raw_plan(
+        ready_example,
+        allowed_skills=skills,
+    )
+    if not (ready_report.schema_valid and ready_report.semantic_compliant):
+        raise ValueError("L1 ready Plan prompt example failed Raw validation")
 
     system_content = (
         "You are the JCIIOT L1 plan-only planner. Return exactly one JSON object "
@@ -290,9 +392,36 @@ def build_l1_planning_messages(
         "Put review-only conditional steps in candidate_plan. "
         "candidate_plan is never executable. A formal non-empty plan is allowed "
         "only for status=ready with a resolved instance and no blocking question. "
+        "For this L1 ready plan, plan MUST contain EXACTLY 4 steps. "
+        "The exact skill sequence MUST be: 1. move; 2. pick_up; 3. move; "
+        "4. place_down. candidate_plan MUST be an empty array. Step numbers MUST "
+        "be exactly 1, 2, 3, and 4 in that order. Do not omit, exchange, repeat, "
+        "or add a step; no fifth step is allowed. No additional formal plan steps "
+        "are allowed. A ready formal plan MUST NOT contain analyze_supply, "
+        "knowledge_mgr, memory_mgr, read_document, record_trajectory, an unknown "
+        "skill, or any additional observation, verification, audit, or recording "
+        "skill step. Put prerequisite facts in assumptions or preconditions, "
+        "in-step checks in success_checks, failures in failure_response, and final "
+        "requirements in final_verification_requirements. Never model final "
+        "verification as analyze_supply, knowledge retrieval as knowledge_mgr, or "
+        "trajectory recording as record_trajectory. Step 1 move goes only to Pick "
+        "Station 2 / input_5 using the near execution-profile approach target and "
+        "does not grasp. Step 2 pick_up grasps line_5_container_h01_near, confirms "
+        "stable dual-gripper holding, never uses a legacy default, and never selects "
+        "far. Step 3 move goes to Place Station 3 / output_4 while retaining the "
+        "same near held object and never reselects it. Step 4 place_down places in "
+        "output_4, fully releases, and checks stable, not tipped, in bounds, and "
+        "gripper detached without a fifth verification step. "
         "Never output actions, trajectory, score, reasoning, or execution claims."
     )
     user_payload = {
+        "l1_ready_plan_contract": {
+            "version": L1_READY_PLAN_CONTRACT_VERSION,
+            "formal_step_count": len(L1_READY_FORMAL_SKILLS),
+            "exact_skill_sequence": list(L1_READY_FORMAL_SKILLS),
+            "candidate_plan": [],
+            "complete_ready_example": ready_example,
+        },
         "raw_plan_contract": {
             "version": SCHEMA_VERSION,
             "sha256": RAW_SCHEMA_SHA256,
@@ -386,6 +515,9 @@ def build_l1_planning_messages(
         "raw_plan_step_fields": list(RAW_PLAN_STEP_FIELDS),
         "raw_required_verification_ids": list(RAW_REQUIRED_VERIFICATION_IDS),
         "ambiguous_example": copy.deepcopy(RAW_AMBIGUOUS_EXAMPLE),
+        "ready_plan_contract_version": L1_READY_PLAN_CONTRACT_VERSION,
+        "ready_formal_skills": list(L1_READY_FORMAL_SKILLS),
+        "ready_example": copy.deepcopy(ready_example),
     }
 
 
@@ -687,6 +819,8 @@ __all__ = [
     "KNOWLEDGE_ARTIFACT_VERSION",
     "KNOWLEDGE_FILENAME",
     "KNOWLEDGE_SHA256",
+    "L1_READY_FORMAL_SKILLS",
+    "L1_READY_PLAN_CONTRACT_VERSION",
     "PlannerResponseError",
     "ProvenanceEnvelopeError",
     "RAW_AMBIGUOUS_EXAMPLE",
